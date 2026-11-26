@@ -206,6 +206,33 @@ test("validates every repository YAML file and registered contracts", async () =
   assert(result.files.some((file) => file.endsWith("regression-cronjob.yaml")));
 });
 
+test("excludes generated YAML while validating nested source files", async () => {
+  await withFixture(async (fixtureRoot) => {
+    for (const directory of [
+      ".git",
+      "node_modules",
+      "coverage",
+      "test-results",
+    ]) {
+      for (const parent of [fixtureRoot, path.join(fixtureRoot, "nested")]) {
+        const ignored = path.join(parent, directory, "deep");
+        await mkdir(ignored, { recursive: true });
+        await writeFile(path.join(ignored, "broken.yaml"), "invalid: [\n");
+      }
+    }
+    const source = path.join(fixtureRoot, "nested", "source.YML");
+    await writeFile(source, "invalid: [\n");
+    const result = await validateRepository(fixtureRoot);
+    assert(result.files.includes(source));
+    assert(result.files.every((file) => !file.endsWith("broken.yaml")));
+    assert.equal(result.errors.length, 1);
+    assert.match(result.errors[0]!, /^nested\/source\.YML:/);
+    const report = createValidationReport(result, fixtureRoot);
+    assert.deepEqual(report.errorFiles, ["nested/source.YML"]);
+    assert.equal(report.summary.filesPassed, result.files.length - 1);
+  });
+});
+
 test("creates a portable validation report", async () => {
   const result = await validateRepository(projectRoot);
   const report = createValidationReport(result, projectRoot);
